@@ -207,6 +207,38 @@ def correct_sigungu(regions: dict, areacode: str | int, sigungucode: str | int,
     return None
 
 
+def lodong_code5(regn_cd, signgu_cd) -> str | None:
+    """법정동 시도(2자리) + 시군구(3자리) -> 법정동 5자리.
+
+    lDongSignguCd는 보통 시도 접두어가 빠진 3자리(예: 140)이고, 드물게
+    5자리 전체(예: 11140)로 온다. 둘 다 받는다. 형식이 다르면 None.
+    """
+    regn = str(regn_cd).strip() if regn_cd is not None else ""
+    signgu = str(signgu_cd).strip() if signgu_cd is not None else ""
+    if len(regn) != 2 or not regn.isdigit() or not signgu.isdigit():
+        return None
+    if len(signgu) == 3:
+        return f"{regn}{signgu}"
+    if len(signgu) == 5 and signgu.startswith(regn):
+        return signgu
+    return None
+
+
+def resolve_code5(regions: dict, festival: dict) -> str | None:
+    """축제 1건 -> 법정동 5자리 (집중률 조인 키).
+
+    ① 관광공사 구 지역코드(areacode/sigungucode) + 보정표를 먼저 본다 (기존 경로).
+    ② 없으면(또는 보정표에 없으면) 법정동 코드(lDongRegnCd/lDongSignguCd)를 쓴다.
+    2026-01-12 부터 searchFestival2 응답에서 areacode/sigungucode가 빠지고
+    lDong* 로 대체됐다 (공공데이터포털 변경 안내). 이 폴백이 없으면 지역(시군구)
+    집중률 조인이 0건이 된다.
+    """
+    code5 = correct_sigungu(regions, festival.get("areacode"), festival.get("sigungucode"))
+    if code5:
+        return code5
+    return lodong_code5(festival.get("lDongRegnCd"), festival.get("lDongSignguCd"))
+
+
 # ---------------------------------------------------------------------------
 # 스냅샷 빌드
 # ---------------------------------------------------------------------------
@@ -288,7 +320,7 @@ def build_snapshot(fetched: dict, regions: dict, base_date: date) -> dict:
         }
 
         # 집중률 조인: ① 좌표 최근접(3km) ② 시군구 평균
-        code5 = correct_sigungu(regions, f.get("areacode"), f.get("sigungucode"))
+        code5 = resolve_code5(regions, f)
         conc = concentration.get(code5) if code5 else None
         rate = None
         match_level = "none"
