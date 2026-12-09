@@ -119,6 +119,9 @@ def congestion_multiplier(cnctr_rate: float | None) -> float | None:
     return round(cnctr_rate / 50.0, 2)
 
 
+FORECAST_PENDING_LABEL = "예보 전"
+
+
 def compute_score(pop: float | None, multiplier: float | None,
                   distance_km: float | None = None) -> tuple[float, str]:
     """자체 점수식 (별도 필드 score).
@@ -127,8 +130,14 @@ def compute_score(pop: float | None, multiplier: float | None,
     미세먼지 항은 이번 MVP 범위 밖이라 0으로 두고 "미포함"을 명시한다.
     빌드 시점에는 사용자 위치가 없어 이동km 항은 0이다 (PWA에서 위치 공유 시
     클라이언트에서 다시 계산한다).
+
+    강수확률이 없으면(pop is None) 점수를 매기지 않고 0점·"예보 전"으로 둔다.
+    (2026-12-09 종봉님 확정. 0% 강수로 계산하면 맑은 날처럼 보이는 오해가 생긴다.
+     월~수요일에는 다가오는 주말이 단기예보 범위 밖이라 이 경우가 흔하다.)
     """
-    pop_v = pop if pop is not None else 0.0
+    if pop is None:
+        return 0.0, f"{FORECAST_PENDING_LABEL} — 기상청 단기예보 범위 밖(0점 처리, 강수확률 미확인)"
+    pop_v = pop
     mult_v = multiplier if multiplier is not None else 1.0
     dist_v = distance_km if distance_km is not None else 0.0
     pop_term = 0.6 * pop_v
@@ -138,8 +147,6 @@ def compute_score(pop: float | None, multiplier: float | None,
     score = max(0.0, min(100.0, score))
     note = (f"100 - 0.6*{pop_v:g}(강수확률) - 40*max(0, {mult_v:g}-1)(혼잡배수)"
             f" - 0.1*{dist_v:g}(이동km) - 0(미세먼지, MVP 미포함)")
-    if pop is None:
-        note += " [강수확률 없음 -> 0으로 계산]"
     if multiplier is None:
         note += " [집중률 없음 -> 배수 1.0으로 계산]"
     return round(score, 1), note
@@ -229,6 +236,7 @@ def build_snapshot(fetched: dict, regions: dict, base_date: date) -> dict:
     festivals_out = []
     dropped = {"rain": 0, "crowd": 0, "other": 0}
     total = 0
+    pending = 0  # 강수확률이 없어 "예보 전"(0점)으로 남긴 축제 수
 
     for f in fetched.get("festivals", []):
         start = _parse_yyyymmdd(str(f.get("eventstartdate", "")))
@@ -357,8 +365,11 @@ def build_snapshot(fetched: dict, regions: dict, base_date: date) -> dict:
             },
             "score": score,
             "scoreNote": score_note,
+            "forecastPending": pop is None,
             "pm10Included": False,
         })
+        if pop is None:
+            pending += 1
 
     festivals_out.sort(key=lambda x: (-x["score"], x["title"]))
 
@@ -369,6 +380,7 @@ def build_snapshot(fetched: dict, regions: dict, base_date: date) -> dict:
         "isSample": mode == "sample",
         "total": total,
         "passed": len(festivals_out),
+        "pending": pending,
         "dropped": dropped,
         "festivals": festivals_out,
         "sources": {
@@ -424,7 +436,8 @@ def main() -> int:
     size_kb = os.path.getsize(args.out_path) / 1024
     sat, sun = snapshot["weekend"]["sat"], snapshot["weekend"]["sun"]
     print(f"[derive] weekend {sat} ~ {sun} | total {snapshot['total']} "
-          f"| passed {snapshot['passed']} | dropped {snapshot['dropped']} "
+          f"| passed {snapshot['passed']} | pending {snapshot['pending']} "
+          f"| dropped {snapshot['dropped']} "
           f"| sample={snapshot['isSample']} | {args.out_path} {size_kb:.1f}KB")
     return 0
 
