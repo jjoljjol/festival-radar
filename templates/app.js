@@ -31,6 +31,9 @@
       * Math.sin(dLon / 2) * Math.sin(dLon / 2);
     return 2 * R * Math.asin(Math.sqrt(a));
   }
+  var MATCH_LABEL = { near: "근처 관광지 예측", sigungu: "시군구 평균 예측", none: "예측 없음" };
+  function matchLabel(level) { return MATCH_LABEL[level] || level || "예측 없음"; }
+
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
@@ -63,7 +66,7 @@
     var sat = s.weekend.sat.slice(5).replace("-", "."), sun = s.weekend.sun.slice(5).replace("-", ".");
     var drop = s.dropped || {};
     $("summary").innerHTML =
-      '<div class="big">' + esc(sat) + "–" + esc(sun) + " 주말 · 전국 축제 " + s.total + "곳 중 " + s.passed + "곳 추천</div>"
+      '<div class="big">' + esc(sat) + "–" + esc(sun) + " 주말 · 축제 " + s.total + "곳 중 " + s.passed + "곳 추천</div>"
       + '<div class="drop">제외: 강수 70% 이상 ' + (drop.rain || 0) + "곳 · 혼잡 1.5배 이상 " + (drop.crowd || 0) + "곳"
       + (drop.other ? " · 기타 " + drop.other + "곳" : "")
       + "</div>"
@@ -135,13 +138,15 @@
       + "<dt>이용요금</dt><dd>" + esc(f.fee || "정보 없음") + "</dd>"
       + "<dt>강수확률</dt><dd>" + esc(f.weather && f.weather.pop != null ? "주말 최대 " + f.weather.pop + "%" : "없음") + "</dd>"
       + "<dt>혼잡도</dt><dd>" + esc(f.congestion && f.congestion.multiplier != null
-        ? "예측 " + f.congestion.multiplier + "배 (" + f.congestion.matchLevel + ")" : "예측 없음") + " · 한국관광공사 예측</dd>"
+        ? "예측 " + f.congestion.multiplier + "배 (" + matchLabel(f.congestion.matchLevel) + ")" : "예측 없음") + " · 한국관광공사 예측</dd>"
       + "<dt>점수</dt><dd>" + esc(f.score) + " — " + esc(f.scoreNote || "") + "</dd>"
       + (f.homepage ? "<dt>공식 안내</dt><dd><a href=\"" + esc(f.homepage) + '" target="_blank" rel="noopener">공식 홈페이지</a></dd>' : "")
       + (f.tel ? "<dt>문의</dt><dd>" + esc(f.tel) + "</dd>" : "")
       + "<dt>정보 기준일</dt><dd>" + esc(s.baseDate) + "</dd>"
       + "</dl>"
       + nearbyHtml;
+    var img = $("detailBody").querySelector("img");
+    if (img) img.addEventListener("error", function () { img.remove(); });
     var dlg = $("detailDlg");
     if (typeof dlg.showModal === "function") dlg.showModal();
     $("dlgClose").addEventListener("click", function () { dlg.close(); });
