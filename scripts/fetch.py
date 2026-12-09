@@ -13,8 +13,6 @@ API 3종 (모두 공공누리 1유형 = 출처표시, 상업 이용 가능):
        오늘을 넣으면 진행 중 축제가 빠진다. 과거 날짜를 넣고 클라이언트에서 거른다)
      - detailIntro2 (contentTypeId=15): eventplace / usetimefestival
      - detailCommon2: homepage / tel
-     - 지역코드: areacode/sigungucode가 2026-01-12 부터 응답에서 빠졌다.
-       법정동 코드(lDongRegnCd/lDongSignguCd)로 폴백한다 (resolve_code5).
   2. 기상청 단기예보 (15084084, getVilageFcst)
      - 발표 02·05·08·11·14·17·20·23 KST (+10분), 격자 nx·ny
   3. 한국관광공사 관광지 집중률 30일 예측 (15128555, tatsCnctrRatedList)
@@ -75,10 +73,16 @@ def _get_json(url: str, timeout: int = 30) -> dict:
         return json.load(resp)
 
 
+# 정상 응답 코드. data.go.kr 표준 봉투는 "0000"을 쓰지만, 기상청
+# VilageFcstInfoService_2.0은 "00"(NORMAL_SERVICE)을 쓴다. 둘 다 성공으로 본다.
+# ("00"을 거부하면 예보가 정상 수신되고도 전부 버려진다 — 2026-12-09 라이브 0/38 셀.)
+OK_RESULT_CODES = ("0000", "00")
+
+
 def _unwrap(data: dict, operation: str) -> list:
     """data.go.kr 표준 응답 봉투(response.header.resultCode / body.items.item)."""
     header = data.get("response", {}).get("header", {})
-    if header.get("resultCode") != "0000":
+    if header.get("resultCode") not in OK_RESULT_CODES:
         raise RuntimeError(f"{operation} {header.get('resultCode')}: {header.get('resultMsg')}")
     items = data.get("response", {}).get("body", {}).get("items", {}).get("item", [])
     if isinstance(items, dict):
