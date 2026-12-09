@@ -94,6 +94,59 @@ def test_correct_sigungu():
     assert derive.correct_sigungu(regions, "99", "99") is None
 
 
+def test_lodong_code5_formats():
+    assert derive.lodong_code5("11", "110") == "11110"
+    assert derive.lodong_code5("11", "11110") == "11110"
+    assert derive.lodong_code5(11, 110) == "11110"
+    assert derive.lodong_code5("11", "140") == "11140"
+    # 형식이 맞지 않으면 None (엉뚱한 5자리를 만들지 않는다)
+    assert derive.lodong_code5("11", "40") is None
+    assert derive.lodong_code5("11", "99999") is None
+    assert derive.lodong_code5("", "110") is None
+    assert derive.lodong_code5(None, None) is None
+
+
+def test_resolve_code5_prefers_areacode_then_lodong():
+    with open(os.path.join(ROOT, "data", "regions.json"), encoding="utf-8") as fh:
+        regions = json.load(fh)
+    # ① 기존 경로
+    assert derive.resolve_code5(regions, {"areacode": "1", "sigungucode": "1"}) == "11110"
+    # ② areacode는 있지만 보정표에 없음 -> lDong 폴백
+    assert derive.resolve_code5(regions, {"areacode": "99", "sigungucode": "99",
+                                          "lDongRegnCd": "26", "lDongSignguCd": "110"}) == "26110"
+    # ③ areacode 키 자체가 없음 -> lDong 폴백
+    assert derive.resolve_code5(regions, {"lDongRegnCd": "11", "lDongSignguCd": "110"}) == "11110"
+    # ④ 둘 다 없음
+    assert derive.resolve_code5(regions, {}) is None
+
+
+def test_build_snapshot_joins_sigungu_by_lodong():
+    """회귀 방지: areacode 없는 응답(lDong*만)도 시군구 집중률 조인이 붙는다."""
+    fest = {
+        "contentid": "LODONG-1", "title": "종로 겨울축제",
+        "eventstartdate": "20261212", "eventenddate": "20261213",
+        "mapx": "126.9800", "mapy": "37.5636",
+        "lDongRegnCd": "11", "lDongSignguCd": "110",  # 서울 종로구
+        "addr1": "서울특별시 종로구",
+    }
+    fetched = {
+        "mode": "live",
+        "festivals": [fest],
+        "weather": {"60,127": {"days": {"20261212": {"pop": 10}}}},
+        "concentration": {"11110": {"spots": [], "avg": {"20261212": 60.0}}},
+    }
+    with open(os.path.join(ROOT, "data", "regions.json"), encoding="utf-8") as fh:
+        regions = json.load(fh)
+    snap = derive.build_snapshot(fetched, regions, date(2026, 12, 9))
+
+    assert snap["passed"] == 1
+    f = snap["festivals"][0]
+    assert f["congestion"]["matchLevel"] == "sigungu"
+    assert f["congestion"]["rate"] == 60.0
+    assert f["congestion"]["multiplier"] == 1.2
+    assert f["score"] == 86.0  # 100 - 0.6*10 - 40*0.2
+
+
 def _load_sample():
     fetched = {"mode": "sample", "festivals": [], "weather": {}, "concentration": {}}
     for name in ("festivals", "weather", "concentration"):
