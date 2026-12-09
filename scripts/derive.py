@@ -239,6 +239,36 @@ def resolve_code5(regions: dict, festival: dict) -> str | None:
     return lodong_code5(festival.get("lDongRegnCd"), festival.get("lDongSignguCd"))
 
 
+def region_name_from_addr(addr: str) -> str:
+    """주소 문자열 -> 표시용 시군구명 (예: "강원특별자치도 강릉시 성남동 109-1" -> "강원특별자치도 강릉시").
+
+    areacode/sigungucode가 응답에서 빠진 뒤(2026-01-12 KorService2 변경) 보정표로는
+    지역명을 만들 수 없어 addr1 앞부분을 쓴다. 시군구까지 쓰되, 세종처럼 시도가
+    곧 시군구인 경우는 한 토큰만 쓴다. 판별이 안 되면 시도명만 돌려준다.
+    """
+    tokens = str(addr or "").split()
+    if not tokens:
+        return ""
+    sido = tokens[0]
+    if len(tokens) < 2:
+        return sido
+    second = tokens[1]
+    # "강릉시"·"평창군"·"종로구"처럼 시군구로 끝나는 두 번째 토큰만 붙인다.
+    if second.endswith(("시", "군", "구")) and not second.endswith(("특별시", "광역시")):
+        return f"{sido} {second}"
+    return sido
+
+
+def resolve_region_name(regions: dict, festival: dict) -> str:
+    """축제 1건 -> 지역 표시명. ① 보정표(areacode:sigungucode) ② 시도명 ③ addr1 파싱."""
+    region_key = f"{festival.get('areacode')}:{festival.get('sigungucode')}"
+    name = (regions.get("sigunguNames", {}).get(region_key)
+            or regions.get("areaNames", {}).get(str(festival.get("areacode")), ""))
+    if name:
+        return name
+    return region_name_from_addr(str(festival.get("addr1") or festival.get("addr2") or ""))
+
+
 # ---------------------------------------------------------------------------
 # 스냅샷 빌드
 # ---------------------------------------------------------------------------
@@ -356,10 +386,8 @@ def build_snapshot(fetched: dict, regions: dict, base_date: date) -> dict:
         indoor = is_indoor(str(f.get("title", "")), str(f.get("usetimefestival", "")))
         score, score_note = compute_score(pop, multiplier, distance_km=None)
 
-        # 지역 표시명: 보정표의 시군구명 -> 없으면 시도명 -> 없으면 빈 값
-        region_key = f"{f.get('areacode')}:{f.get('sigungucode')}"
-        region_name = (regions.get("sigunguNames", {}).get(region_key)
-                       or regions.get("areaNames", {}).get(str(f.get("areacode")), ""))
+        # 지역 표시명: 보정표 → 시도명 → addr1 파싱 (areacode가 빠진 응답 대응)
+        region_name = resolve_region_name(regions, f)
 
         # 탈락 판정
         drop_reason = None
