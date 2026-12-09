@@ -73,10 +73,16 @@ def _get_json(url: str, timeout: int = 30) -> dict:
         return json.load(resp)
 
 
+# 정상 응답 코드. data.go.kr 표준 봉투는 "0000"을 쓰지만, 기상청
+# VilageFcstInfoService_2.0은 "00"(NORMAL_SERVICE)을 쓴다. 둘 다 성공으로 본다.
+# ("00"을 거부하면 예보가 정상 수신되고도 전부 버려진다 — 2026-12-09 라이브 0/38 셀.)
+OK_RESULT_CODES = ("0000", "00")
+
+
 def _unwrap(data: dict, operation: str) -> list:
     """data.go.kr 표준 응답 봉투(response.header.resultCode / body.items.item)."""
     header = data.get("response", {}).get("header", {})
-    if header.get("resultCode") != "0000":
+    if header.get("resultCode") not in OK_RESULT_CODES:
         raise RuntimeError(f"{operation} {header.get('resultCode')}: {header.get('resultMsg')}")
     items = data.get("response", {}).get("body", {}).get("items", {}).get("item", [])
     if isinstance(items, dict):
