@@ -133,6 +133,8 @@ footer.site {
 }
 footer.site nav { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 8px; }
 article.legal h1 { font-size: 1.3rem; }
+article.legal .table-wrap { overflow-x: auto; margin: 12px 0; -webkit-overflow-scrolling: touch; }
+article.legal .table-wrap table { min-width: 560px; margin: 0; }
 article.legal table { border-collapse: collapse; width: 100%; font-size: .92rem; margin: 12px 0; }
 article.legal th, article.legal td { border: 1px solid var(--border); padding: 8px; text-align: left; vertical-align: top; }
 article.legal th { background: var(--surface-muted); }
