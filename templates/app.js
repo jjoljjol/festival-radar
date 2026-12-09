@@ -65,8 +65,12 @@
     var s = state.snapshot;
     var sat = s.weekend.sat.slice(5).replace("-", "."), sun = s.weekend.sun.slice(5).replace("-", ".");
     var drop = s.dropped || {};
+    // 예보 전(강수확률 없음)은 목록에 남기되 "추천" 카운트와 분리해서 병기한다.
+    var pending = s.pending || 0;
+    var recommended = Math.max(0, (s.passed || 0) - pending);
     $("summary").innerHTML =
-      '<div class="big">' + esc(sat) + "–" + esc(sun) + " 주말 · 축제 " + s.total + "곳 중 " + s.passed + "곳 추천</div>"
+      '<div class="big">' + esc(sat) + "–" + esc(sun) + " 주말 · 축제 " + s.total + "곳 중 " + recommended + "곳 추천"
+      + (pending ? " · 예보 전 " + pending + "곳" : "") + "</div>"
       + '<div class="drop">제외: 강수 70% 이상 ' + (drop.rain || 0) + "곳 · 혼잡 1.5배 이상 " + (drop.crowd || 0) + "곳"
       + (drop.other ? " · 기타 " + drop.other + "곳" : "")
       + "</div>"
@@ -99,17 +103,22 @@
       el.tabIndex = 0;
       var dist = (state.sortByDistance && state.userLoc && f._dist != null)
         ? '<span>거리 <b>' + f._dist.toFixed(1) + "km</b></span>" : "";
+      // 강수확률이 없으면 예보 전(0점)이다 — derive.py 의 판정과 같은 기준.
+      var pending = !(f.weather && f.weather.pop != null);
       el.innerHTML =
         "<h2>" + esc(f.title)
-        + (f.indoor ? '<span class="badge indoor">실내 · 비 와도 됨</span>' : "") + "</h2>"
+        + (f.indoor ? '<span class="badge indoor">실내 · 비 와도 됨</span>' : "")
+        + (pending ? '<span class="badge pending">예보 전</span>' : "") + "</h2>"
         + '<div class="meta">' + esc(fmtDate(f.startDate)) + "–" + esc(fmtDate(f.endDate)) + " · " + esc(f.region || f.addr) + "</div>"
         + '<div class="stats">'
-        + "<span>강수 <b>" + esc(f.weather && f.weather.pop != null ? f.weather.pop + "%" : "—") + "</b></span>"
+        + "<span>강수 <b>" + (pending ? "예보 전" : esc(f.weather.pop + "%")) + "</b></span>"
         + "<span>혼잡 <b>" + esc(f.congestion && f.congestion.multiplier != null ? "×" + f.congestion.multiplier : "—") + "</b></span>"
-        + "<span>점수 <b>" + esc(f.score) + "</b></span>"
+        + "<span>점수 <b>" + (pending ? "—" : esc(f.score)) + "</b></span>"
         + dist
         + "</div>"
-        + '<div class="score-note">점수는 AIorSI 자체 산출 · 집중률은 한국관광공사 예측</div>';
+        + '<div class="score-note">' + (pending
+          ? "기상청 단기예보 범위 밖이라 점수를 매기지 않았습니다 (예보 전)."
+          : "점수는 AIorSI 자체 산출 · 집중률은 한국관광공사 예측") + "</div>";
       el.addEventListener("click", function () { openDetail(f); });
       el.addEventListener("keydown", function (e) { if (e.key === "Enter") openDetail(f); });
       box.appendChild(el);
@@ -129,17 +138,20 @@
       }).join("") + "</ul></div>" : "";
     $("detailBody").innerHTML =
       '<button class="close" type="button" id="dlgClose">닫기</button>'
-      + "<h2>" + esc(f.title) + (f.indoor ? '<span class="badge indoor">실내 · 비 와도 됨</span>' : "") + "</h2>"
+      + "<h2>" + esc(f.title) + (f.indoor ? '<span class="badge indoor">실내 · 비 와도 됨</span>' : "")
+      + (f.weather && f.weather.pop == null ? '<span class="badge pending">예보 전</span>' : "") + "</h2>"
       + (f.image ? '<img src="' + esc(f.image) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : "")
       + "<dl>"
       + "<dt>기간</dt><dd>" + esc(fmtDate(f.startDate)) + " – " + esc(fmtDate(f.endDate)) + "</dd>"
       + "<dt>장소</dt><dd>" + esc(f.place || f.addr || "") + "</dd>"
       + "<dt>주소</dt><dd>" + esc(f.addr || "") + "</dd>"
       + "<dt>이용요금</dt><dd>" + esc(f.fee || "정보 없음") + "</dd>"
-      + "<dt>강수확률</dt><dd>" + esc(f.weather && f.weather.pop != null ? "주말 최대 " + f.weather.pop + "%" : "없음") + "</dd>"
+      + "<dt>강수확률</dt><dd>" + (f.weather && f.weather.pop != null
+        ? esc("주말 최대 " + f.weather.pop + "%") : "예보 전 (기상청 단기예보 범위 밖)") + "</dd>"
       + "<dt>혼잡도</dt><dd>" + esc(f.congestion && f.congestion.multiplier != null
         ? "예측 " + f.congestion.multiplier + "배 (" + matchLabel(f.congestion.matchLevel) + ")" : "예측 없음") + " · 한국관광공사 예측</dd>"
-      + "<dt>점수</dt><dd>" + esc(f.score) + " — " + esc(f.scoreNote || "") + "</dd>"
+      + "<dt>점수</dt><dd>" + (f.weather && f.weather.pop == null
+        ? esc(f.scoreNote || "예보 전") : esc(f.score) + " — " + esc(f.scoreNote || "")) + "</dd>"
       + (f.homepage ? "<dt>공식 안내</dt><dd><a href=\"" + esc(f.homepage) + '" target="_blank" rel="noopener">공식 홈페이지</a></dd>' : "")
       + (f.tel ? "<dt>문의</dt><dd>" + esc(f.tel) + "</dd>" : "")
       + "<dt>정보 기준일</dt><dd>" + esc(s.baseDate) + "</dd>"
