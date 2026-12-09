@@ -140,3 +140,59 @@ def test_resolve_region_name_prefers_table_then_addr():
         regions, {"addr1": "전북특별자치도 전주시 완산구 효자동"}) == "전북특별자치도 전주시"
     # 둘 다 없으면 빈 값
     assert derive.resolve_region_name(regions, {}) == ""
+
+
+# --- ③ 응답 0건·일시 오류 ---------------------------------------------------
+
+def test_unwrap_zero_rows_does_not_crash():
+    """결과 0건이면 item이 ""로 온다 — 문자 순회로 죽지 않고 빈 목록."""
+    data = {"response": {"header": {"resultCode": "0000"},
+                         "body": {"items": {"item": ""}, "totalCount": 0}}}
+    assert fetch._unwrap(data, "tatsCnctrRatedList") == []
+
+
+def test_concentration_zero_rows_records_empty_sigungu(monkeypatch):
+    monkeypatch.setattr(fetch, "_get_json", lambda url, timeout=30: {
+        "response": {"header": {"resultCode": "0000"},
+                     "body": {"items": {"item": ""}, "totalCount": 0}}})
+    out = fetch.fetch_concentration("dummy-key", {"28125"}, date(2026, 12, 9))
+    assert out == {"28125": {"spots": [], "avg": {}}}
+
+
+def test_get_json_retries_transient_network_error(monkeypatch):
+    calls = {"n": 0}
+
+    class FakeResp(io.StringIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def flaky(req, timeout=30):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise urllib.error.URLError("_ssl.c:994: The handshake operation timed out")
+        return FakeResp(json.dumps({"ok": True}))
+
+    monkeypatch.setattr(fetch.urllib.request, "urlopen", flaky)
+    monkeypatch.setattr(fetch.time, "sleep", lambda s: None)
+    assert fetch._get_json("https://example.invalid/x") == {"ok": True}
+    assert calls["n"] == 2
+
+
+def test_get_json_does_not_retry_http_error(monkeypatch):
+    calls = {"n": 0}
+
+    def boom(req, timeout=30):
+        calls["n"] += 1
+        raise urllib.error.HTTPError("u", 400, "Bad Request", {}, io.BytesIO(b"{}"))
+
+    monkeypatch.setattr(fetch.urllib.request, "urlopen", boom)
+    monkeypatch.setattr(fetch.time, "sleep", lambda s: None)
+    try:
+        fetch._get_json("https://example.invalid/x")
+        raise AssertionError("HTTPError가 올라와야 한다")
+    except urllib.error.HTTPError:
+        pass
+    assert calls["n"] == 1
