@@ -38,6 +38,45 @@ def test_unwrap_envelope():
         assert "99" in str(exc)
 
 
+def test_unwrap_accepts_kma_normal_service():
+    """기상청 단기예보는 정상 코드 "00"(NORMAL_SERVICE)을 쓴다 — 예보를 버리면 안 된다."""
+    kma = {"response": {"header": {"resultCode": "00", "resultMsg": "NORMAL_SERVICE"},
+                        "body": {"items": {"item": [{"category": "POP", "fcstValue": "70"}]}}}}
+    assert fetch._unwrap(kma, "getVilageFcst") == [{"category": "POP", "fcstValue": "70"}]
+    # "00"을 성공으로 보더라도 다른 코드는 여전히 실패다.
+    for code in ("0", "000", "03", "99"):
+        try:
+            fetch._unwrap({"response": {"header": {"resultCode": code}}}, "op")
+            raise AssertionError(f"expected RuntimeError for {code}")
+        except RuntimeError:
+            pass
+
+
+def test_fetch_weather_with_kma_00_code(monkeypatch):
+    """기상청 "00" 응답으로 fetch_weather가 일자 대표값(POP·TMP)을 채운다."""
+    def fake_get_json(url, timeout=30):
+        assert "getVilageFcst" in url
+        return {"response": {"header": {"resultCode": "00", "resultMsg": "NORMAL_SERVICE"},
+                             "body": {"items": {"item": [
+            {"category": "POP", "fcstDate": "20261212", "fcstTime": "1500", "fcstValue": "70"},
+            {"category": "PCP", "fcstDate": "20261212", "fcstTime": "1500", "fcstValue": "1.0mm"},
+            {"category": "TMP", "fcstDate": "20261212", "fcstTime": "1500", "fcstValue": "9.0"},
+            {"category": "TMP", "fcstDate": "20261212", "fcstTime": "0600", "fcstValue": "2.0"},
+            {"category": "WSD", "fcstDate": "20261212", "fcstTime": "1500", "fcstValue": "3.5"},
+            {"category": "POP", "fcstDate": "20261213", "fcstTime": "0900", "fcstValue": "20"},
+        ]}}}}
+
+    monkeypatch.setattr(fetch, "_get_json", fake_get_json)
+    now = datetime(2026, 12, 9, 21, 0, tzinfo=KST)
+    out = fetch.fetch_weather("dummy-key", {(60, 127)}, now)
+    assert "60,127" in out
+    days = out["60,127"]["days"]
+    assert days["20261212"]["pop"] == 70.0
+    assert days["20261212"]["tmp"] == 9.0
+    assert days["20261212"]["wsd"] == 3.5
+    assert days["20261213"]["pop"] == 20.0
+
+
 def test_dry_run_no_network(tmp_path):
     """--dry-run은 네트워크 없이 끝나고 키 상태를 출력한다."""
     out = tmp_path / "fetched.json"
