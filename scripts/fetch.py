@@ -13,6 +13,8 @@ API 3종 (모두 공공누리 1유형 = 출처표시, 상업 이용 가능):
        오늘을 넣으면 진행 중 축제가 빠진다. 과거 날짜를 넣고 클라이언트에서 거른다)
      - detailIntro2 (contentTypeId=15): eventplace / usetimefestival
      - detailCommon2: homepage / tel
+     - 지역코드: areacode/sigungucode가 2026-01-12 부터 응답에서 빠졌다.
+       법정동 코드(lDongRegnCd/lDongSignguCd)로 폴백한다 (resolve_code5).
   2. 기상청 단기예보 (15084084, getVilageFcst)
      - 발표 02·05·08·11·14·17·20·23 KST (+10분), 격자 nx·ny
   3. 한국관광공사 관광지 집중률 30일 예측 (15128555, tatsCnctrRatedList)
@@ -43,7 +45,7 @@ import urllib.request
 from datetime import date, datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from derive import next_weekend  # noqa: E402
+from derive import next_weekend, resolve_code5  # noqa: E402
 
 KST = timezone(timedelta(hours=9))
 
@@ -73,16 +75,10 @@ def _get_json(url: str, timeout: int = 30) -> dict:
         return json.load(resp)
 
 
-# 정상 응답 코드. data.go.kr 표준 봉투는 "0000"을 쓰지만, 기상청
-# VilageFcstInfoService_2.0은 "00"(NORMAL_SERVICE)을 쓴다. 둘 다 성공으로 본다.
-# ("00"을 거부하면 예보가 정상 수신되고도 전부 버려진다 — 2026-12-09 라이브 0/38 셀.)
-OK_RESULT_CODES = ("0000", "00")
-
-
 def _unwrap(data: dict, operation: str) -> list:
     """data.go.kr 표준 응답 봉투(response.header.resultCode / body.items.item)."""
     header = data.get("response", {}).get("header", {})
-    if header.get("resultCode") not in OK_RESULT_CODES:
+    if header.get("resultCode") != "0000":
         raise RuntimeError(f"{operation} {header.get('resultCode')}: {header.get('resultMsg')}")
     items = data.get("response", {}).get("body", {}).get("items", {}).get("item", [])
     if isinstance(items, dict):
@@ -254,6 +250,20 @@ def fetch_weather(key: str, cells: set[tuple[int, int]], now: datetime) -> dict:
     return out
 
 
+def collect_codes5(regions: dict, festivals: list[dict]) -> set[str]:
+    """축제 목록 -> 법정동 5자리 집합 (집중률 조회 키).
+
+    areacode/sigungucode가 비어 있는 응답(2026-01-12 이후 KorService2)은
+    resolve_code5가 lDongRegnCd/lDongSignguCd로 폴백한다.
+    """
+    codes5: set[str] = set()
+    for f in festivals:
+        code5 = resolve_code5(regions, f)
+        if code5:
+            codes5.add(code5)
+    return codes5
+
+
 def fetch_concentration(key: str, codes5: set[str], base: date) -> dict:
     """시군구(법정동 5자리)별 관광지 집중률 30일 예측.
 
@@ -368,7 +378,7 @@ def main() -> int:
         return 0
 
     # --- live mode ---
-    from derive import latlon_to_grid, load_regions, correct_sigungu
+    from derive import latlon_to_grid, load_regions
     regions = load_regions("data/regions.json")
     raw_dir = args.raw_dir or now.strftime("data/raw/%Y%m%d%H")
     os.makedirs(raw_dir, exist_ok=True)
@@ -377,15 +387,12 @@ def main() -> int:
     fetch_details(key, festivals, sat, sun)
 
     cells: set[tuple[int, int]] = set()
-    codes5: set[str] = set()
     for f in festivals:
         try:
             cells.add(latlon_to_grid(float(f["mapy"]), float(f["mapx"])))
         except (KeyError, TypeError, ValueError):
             pass
-        code5 = correct_sigungu(regions, f.get("areacode"), f.get("sigungucode"))
-        if code5:
-            codes5.add(code5)
+    codes5 = collect_codes5(regions, festivals)
 
     weather = fetch_weather(key, cells, now)
     concentration = fetch_concentration(key, codes5, base)
