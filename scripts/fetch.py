@@ -40,6 +40,7 @@ import argparse
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -70,10 +71,29 @@ def _is_num(v) -> bool:
         return False
 
 
+RETRIES = 2  # 일시적 네트워크 오류(SSL handshake timeout 등) 재시도 횟수
+
+
 def _get_json(url: str, timeout: int = 30) -> dict:
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.load(resp)
+    """JSON GET. 네트워크 오류는 RETRIES회까지 재시도한다.
+
+    HTTP 4xx/5xx(HTTPError)는 재시도해도 결과가 같으므로 즉시 올린다.
+    (2026-12-09 22:26 스냅샷: SSL handshake timeout 2건으로 부산 중구·울산 남구
+     집중률이 비었다. 하루 1회 도는 크론이라 일시 오류에 다시 걸리면 그날은 끝이다.)
+    """
+    last: Exception | None = None
+    for attempt in range(RETRIES + 1):
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return json.load(resp)
+        except urllib.error.HTTPError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — URLError·timeout·JSON 깨짐
+            last = exc
+            if attempt < RETRIES:
+                time.sleep(1.5 * (attempt + 1))
+    raise last  # type: ignore[misc]
 
 
 def _short_error(exc: Exception) -> str:
@@ -107,7 +127,11 @@ def _unwrap(data: dict, operation: str) -> list:
     items = data.get("response", {}).get("body", {}).get("items", {}).get("item", [])
     if isinstance(items, dict):
         items = [items]
-    return items
+    # 결과 0건이면 item이 ""(빈 문자열)로 온다. 그대로 돌려주면 호출부가 문자를
+    # 순회하며 'str' object has no attribute 'get'로 죽는다(2026-12-09 라이브 5건).
+    if not isinstance(items, list):
+        return []
+    return [it for it in items if isinstance(it, dict)]
 
 
 def _kto_url(operation: str, key: str, extra: dict) -> str:
