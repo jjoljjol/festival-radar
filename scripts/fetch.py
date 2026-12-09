@@ -18,11 +18,14 @@ API 3종 (모두 공공누리 1유형 = 출처표시, 상업 이용 가능):
   3. 한국관광공사 관광지 집중률 30일 예측 (15128555, tatsCnctrRatedList)
      - areaCd·signguCd(법정동 5자리), baseYmd, cnctrRate(0~100)
 
-집중률 엔드포인트 주의 (미검증):
-  서비스 경로를 공공 포털 페이지에서 확인할 수 없었다 (상세 페이지는
-  엔드포인트 URL을 노출하지 않고, 참고문서는 v4.1 zip이다).
-  아래 CONCENTRATION_ENDPOINT는 최선 추정이다. 실 키로 첫 호출할 때
-  반드시 data.go.kr 활용 매뉴얼 v4.1과 대조해 확정할 것.
+집중률 엔드포인트 (2026-12-09 확정):
+  공공데이터포털 15128555 상세 페이지의 "호출 주소"가
+  .../B551011/TatsCnctrRateService/tatsCnctrRatedList 다. 이전 값
+  (TatsCnctrRatedService)은 서비스 경로 오타로, 모든 호출이
+  HTTP 400 / returnReasonCode 12(해당 오픈API 서비스가 없거나 폐기됨)로 떨어졌다
+  (2026-12-09 22:16 라이브 스냅샷: concentration 0/35 sigungu).
+  파라미터도 문서 기준: areaCd=법정동 시도 2자리, signguCd=법정동 5자리 전체
+  (예: areaCd 51 / signguCd 51130). baseYmd는 요청변수에 없다(응답 필드).
   호출이 실패하면 경고만 남기고 집중률 없이 계속한다 (빌드를 깨지 않는다).
 
 출력:
@@ -52,7 +55,7 @@ KMA_BASE = "https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0"
 # 미검증: 서비스 경로를 포털 페이지에서 확인하지 못했다. 실 키 첫 호출 시
 # data.go.kr "개방 데이터 활용 매뉴얼(관광지 집중률 ...)v4.1.zip"과 대조해 확정할 것.
 CONCENTRATION_ENDPOINT = (
-    "https://apis.data.go.kr/B551011/TatsCnctrRatedService/tatsCnctrRatedList"
+    "https://apis.data.go.kr/B551011/TatsCnctrRateService/tatsCnctrRatedList"
 )
 
 USER_AGENT = "FestivalRadar/1.0 (+https://jjoljjol.github.io/festival-radar/)"
@@ -71,6 +74,23 @@ def _get_json(url: str, timeout: int = 30) -> dict:
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.load(resp)
+
+
+def _short_error(exc: Exception) -> str:
+    """실패 사유를 키 노출 없이 짧게. data.go.kr 400/403 본문의 사유 코드를 살린다.
+
+    HTTPError 본문은 {"OpenAPI_ServiceResponse": {"cmmMsgHeader": {...}}} 형태로
+    returnReasonCode/returnAuthMsg를 담는다. 본문에 URL(서비스키)은 들어 있지 않다.
+    """
+    if isinstance(exc, urllib.error.HTTPError):
+        try:
+            body = exc.read().decode("utf-8", "replace")
+            msg = json.loads(body)["OpenAPI_ServiceResponse"]["cmmMsgHeader"]
+            return (f"HTTP {exc.code} reasonCode={msg.get('returnReasonCode')} "
+                    f"{msg.get('errMsg')} ({msg.get('returnAuthMsg')})")
+        except Exception:  # noqa: BLE001
+            return f"HTTP {exc.code}"
+    return f"{type(exc).__name__}: {exc}"
 
 
 # 정상 응답 코드. data.go.kr 표준 봉투는 "0000"을 쓰지만, 기상청
@@ -275,19 +295,20 @@ def fetch_concentration(key: str, codes5: set[str], base: date) -> dict:
     호출 실패 시 경고만 남기고 빈 dict를 돌려준다 (빌드를 깨지 않는다).
     """
     out: dict[str, dict] = {}
-    base_ymd = base.strftime("%Y%m%d")
     for code5 in sorted(codes5):
         if len(code5) != 5:
             continue
+        # signguCd는 법정동 5자리 전체를 요구한다(문서 요청변수 표 샘플 51130).
         q = {"serviceKey": key, "MobileOS": "ETC", "MobileApp": "FestivalRadar",
              "_type": "json", "numOfRows": 1000, "pageNo": 1,
-             "areaCd": code5[:2], "signguCd": code5[2:], "baseYmd": base_ymd}
+             "areaCd": code5[:2], "signguCd": code5}
         url = f"{CONCENTRATION_ENDPOINT}?{urllib.parse.urlencode(q)}"
         try:
             data = _get_json(url)
             items = _unwrap(data, "tatsCnctrRatedList")
         except Exception as exc:  # noqa: BLE001
-            print(f"[fetch] WARN: concentration {code5}: {exc}", file=sys.stderr)
+            # 응답 본문의 사유 코드는 남기고 URL(서비스키 포함)은 절대 남기지 않는다.
+            print(f"[fetch] WARN: concentration {code5}: {_short_error(exc)}", file=sys.stderr)
             continue
         spots: dict[str, dict] = {}
         avg: dict[str, list[float]] = {}
@@ -303,7 +324,8 @@ def fetch_concentration(key: str, codes5: set[str], base: date) -> dict:
             if rate is None:
                 continue
             ymd = str(it.get("baseYmd") or it.get("predYmd") or it.get("ymd") or "")
-            name = str(it.get("spotNm") or it.get("tatsNm") or it.get("name") or "")
+            name = str(it.get("tAtsNm") or it.get("spotNm") or it.get("tatsNm")
+                       or it.get("name") or "")
             lat = it.get("mapY") or it.get("lat")
             lon = it.get("mapX") or it.get("lon")
             if name and lat is not None and lon is not None:
@@ -367,7 +389,7 @@ def main() -> int:
         print("[fetch] endpoints:")
         print(f"  festival: {KTO_BASE}/searchFestival2 (+ detailIntro2/detailCommon2)")
         print(f"  weather:  {KMA_BASE}/getVilageFcst")
-        print(f"  concentration: {CONCENTRATION_ENDPOINT}  (UNVERIFIED)")
+        print(f"  concentration: {CONCENTRATION_ENDPOINT}")
         return 0
 
     if not key:
