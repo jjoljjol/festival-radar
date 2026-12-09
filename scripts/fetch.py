@@ -116,15 +116,24 @@ def fetch_festivals(key: str, base: date) -> list[dict]:
     out: list[dict] = []
     page = 1
     while True:
-        data = _get_json(_kto_url("searchFestival2", key, {
-            "eventStartDate": start_q, "eventEndDate": end_q,
-            "numOfRows": 1000, "pageNo": page, "arrange": "A",
-        }))
-        items = _unwrap(data, "searchFestival2")
+        # 한 페이지 호출이 예외로 죽어도 전체 수집을 멈추지 않는다.
+        # 이미 받은 페이지만 반환하고 경고를 남긴다 (validate/한도/네트워크 오류).
+        try:
+            data = _get_json(_kto_url("searchFestival2", key, {
+                "eventStartDate": start_q, "eventEndDate": end_q,
+                "numOfRows": 1000, "pageNo": page, "arrange": "A",
+            }))
+            items = _unwrap(data, "searchFestival2")
+        except Exception as exc:  # noqa: BLE001 - 수집 실패는 치명적이지 않다
+            print(f"[fetch] WARN: searchFestival2 page {page}: {exc}", file=sys.stderr)
+            break
         if not items:
             break
         out.extend(items)
-        total = int(data.get("response", {}).get("body", {}).get("totalCount", len(items)))
+        try:
+            total = int(data.get("response", {}).get("body", {}).get("totalCount", len(items)))
+        except (TypeError, ValueError):
+            total = len(out)
         if len(out) >= total or len(items) < 1000:
             break
         page += 1
