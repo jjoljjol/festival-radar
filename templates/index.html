@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>축제레이더 — 이번 주말, 비 안 오고 안 붐비는 축제만</title>
+<meta name="description" content="이번 주말 전국 축제 중 비 안 오고 안 붐비는 곳만 골라 보여주는 축제레이더. 한국관광공사·기상청 공공데이터 기반.">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0b6e4f">
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>축제레이더<small>이번 주말 전국 축제 중, 비 안 오고 안 붐비는 곳만</small></h1>
+    <button class="theme-btn" id="themeBtn" type="button" aria-label="테마 전환">◐ 테마</button>
+  </header>
+
+  <div class="banner sample" id="sampleBanner" hidden>
+    샘플 데이터 — 지금 보이는 축제·날씨·혼잡도는 예시값이며 실데이터가 아닙니다.
+  </div>
+  <div class="banner offline" id="offlineBanner" hidden>
+    오프라인 상태입니다. 마지막으로 저장된 스냅샷을 보여주고 있습니다.
+  </div>
+
+  <section class="summary" id="summary" aria-live="polite">
+    <div class="big">불러오는 중…</div>
+  </section>
+
+  <div class="filters" id="filters" hidden>
+    <select id="daySel" aria-label="날짜">
+      <option value="all">이번 주말 전체</option>
+      <option value="sat">토요일</option>
+      <option value="sun">일요일</option>
+    </select>
+    <select id="regionSel" aria-label="지역">
+      <option value="all">전국</option>
+    </select>
+    <button class="chip" id="indoorBtn" type="button" aria-pressed="false">비 와도 되는 축제만</button>
+    <button class="chip" id="distBtn" type="button" aria-pressed="false">내 위치 기준 거리순</button>
+  </div>
+
+  <main class="cards" id="cards"></main>
+  <p class="empty" id="emptyMsg" hidden>조건에 맞는 축제가 없습니다.</p>
+
+  <dialog id="detailDlg" aria-label="축제 상세">
+    <div class="detail" id="detailBody"></div>
+  </dialog>
+
+  <footer class="site">
+    <nav>
+      <a href="sources/">데이터 출처</a>
+      <a href="disclaimer/">면책</a>
+      <a href="privacy/">개인정보처리방침</a>
+    </nav>
+    <div id="footMeta">AIorSI · 축제레이더</div>
+    <div>점수는 AIorSI 자체 산출이며, 관광공사·기상청 공식 값이 아닙니다. 축제 일정·취소는 해당 지자체·주최 측 공지를 따릅니다.</div>
+  </footer>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
