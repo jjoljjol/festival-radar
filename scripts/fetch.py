@@ -124,11 +124,15 @@ def _unwrap(data: dict, operation: str) -> list:
     header = data.get("response", {}).get("header", {})
     if header.get("resultCode") not in OK_RESULT_CODES:
         raise RuntimeError(f"{operation} {header.get('resultCode')}: {header.get('resultMsg')}")
-    items = data.get("response", {}).get("body", {}).get("items", {}).get("item", [])
+    body = data.get("response", {}).get("body") or {}
+    items = body.get("items") if isinstance(body, dict) else None
+    # 결과 0건이면 items 자체가 ""(빈 문자열)로 오거나(item이 아예 없음) 빈 목록이다.
+    # ""에 .get()을 부르면 'str' object has no attribute 'get'로 죽는다
+    # (2026-12-09 라이브 5건: 인천 제물포구·영종구, 전남광주 3곳 = 데이터 없음).
+    if isinstance(items, dict):
+        items = items.get("item", [])
     if isinstance(items, dict):
         items = [items]
-    # 결과 0건이면 item이 ""(빈 문자열)로 온다. 그대로 돌려주면 호출부가 문자를
-    # 순회하며 'str' object has no attribute 'get'로 죽는다(2026-12-09 라이브 5건).
     if not isinstance(items, list):
         return []
     return [it for it in items if isinstance(it, dict)]
