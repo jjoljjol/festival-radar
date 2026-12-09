@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>데이터 출처 — 축제레이더</title>
+<link rel="stylesheet" href="../styles.css">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+</head>
+<body>
+<div class="wrap">
+  <header class="top"><h1>데이터 출처<small>축제레이더가 쓰는 공공데이터와 그 기준</small></h1></header>
+  <article class="legal">
+    <p>축제레이더는 아래 공공데이터를 매일 아침(한국시간 06:00 기준) 수집해 스냅샷으로 만든 뒤 보여줍니다. 브라우저는 공공 API를 직접 호출하지 않습니다.</p>
+    <table>
+      <thead><tr><th>데이터</th><th>제공기관 / API</th><th>기준시각</th><th>공공누리</th><th>출처</th></tr></thead>
+      <tbody>
+        <tr><td>축제 정보(기간·장소·좌표·대표이미지·이용요금)</td><td>한국관광공사 국문 관광정보 서비스_GW (KorService2, searchFestival2 / detailIntro2)</td><td>매일 KST 06:00 수집</td><td>제1유형 (출처표시, 상업 이용 가능)</td><td><a href="https://www.data.go.kr/data/15101578/openapi.do">data.go.kr 15101578</a></td></tr>
+        <tr><td>단기예보(강수확률 POP·강수량 PCP·기온 TMP·풍속 WSD)</td><td>기상청 단기예보 조회서비스 (getVilageFcst)</td><td>발표 02·05·08·11·14·17·20·23시, 수집 시점 직전 발표값</td><td>제1유형</td><td><a href="https://www.data.go.kr/data/15084084/openapi.do">data.go.kr 15084084</a></td></tr>
+        <tr><td>관광지 집중률 30일 예측(cnctrRate)</td><td>한국관광공사 관광지 집중률 방문자 추이 예측 정보 (tatsCnctrRatedList)</td><td>매일 KST 06:00 수집</td><td>제1유형</td><td><a href="https://www.data.go.kr/data/15128555/openapi.do">data.go.kr 15128555</a></td></tr>
+      </tbody>
+    </table>
+    <h2>자체 산출 값</h2>
+    <p><b>점수(score)</b>는 AIorSI가 자체 정의한 산식(100 − 0.6×강수확률 − 40×max(0, 혼잡배수−1) − 0.1×이동km)으로 계산한 값이며, 관광공사·기상청의 공식 값이 아닙니다. <b>혼잡배수</b>는 집중률 50을 기준 1.0배로 삼은 AIorSI 정의입니다(집중률 100 = 2.0배). 미세먼지는 MVP에서 점수에 포함하지 않습니다.</p>
+    <p>각 축제 카드와 상세 화면에 표시되는 <b>정보 기준일</b>이 해당 스냅샷의 기준입니다. 키가 없을 때는 샘플 데이터로 동작하며, 그 경우 화면 상단에 “샘플 데이터” 배너를 띄웁니다.</p>
+    <p><a href="../">← 축제레이더로 돌아가기</a></p>
+  </article>
+  <footer class="site"><div>AIorSI · 축제레이더</div></footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,54 @@
+name: Snapshot
+
+# Daily snapshot + Pages deploy. Runs at UTC 21:00 = KST 06:00.
+# NOTE (keepalive): GitHub auto-disables scheduled workflows after 60 days
+# without repository activity. Run workflow_dispatch (or any commit) at least
+# once every ~60 days to keep the schedule alive.
+on:
+  schedule:
+    - cron: "0 21 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # DATA_GO_KR_KEY is optional: without it, fetch.py falls back to
+      # sample data and the site shows a "샘플 데이터" banner.
+      # The key is read only from the environment and never logged.
+      - name: Fetch + derive snapshot
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+        run: |
+          python scripts/fetch.py --out data/fetched.json
+          python scripts/derive.py --out data/snapshot.json
+          ls -la data/snapshot.json
+
+      - name: Assemble site
+        run: |
+          mkdir -p _site/data
+          cp -r templates/* _site/
+          cp data/snapshot.json _site/data/snapshot.json
+          cp -r data/sample _site/data/sample
+          cp data/regions.json _site/data/regions.json
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - uses: actions/deploy-pages@v4
