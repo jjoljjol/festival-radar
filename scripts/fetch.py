@@ -43,7 +43,7 @@ import urllib.request
 from datetime import date, datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from derive import next_weekend  # noqa: E402
+from derive import next_weekend, resolve_code5  # noqa: E402
 
 KST = timezone(timedelta(hours=9))
 
@@ -254,6 +254,20 @@ def fetch_weather(key: str, cells: set[tuple[int, int]], now: datetime) -> dict:
     return out
 
 
+def collect_codes5(regions: dict, festivals: list[dict]) -> set[str]:
+    """축제 목록 -> 법정동 5자리 집합 (집중률 조회 키).
+
+    areacode/sigungucode가 비어 있는 응답(2026-01-12 이후 KorService2)은
+    resolve_code5가 lDongRegnCd/lDongSignguCd로 폴백한다.
+    """
+    codes5: set[str] = set()
+    for f in festivals:
+        code5 = resolve_code5(regions, f)
+        if code5:
+            codes5.add(code5)
+    return codes5
+
+
 def fetch_concentration(key: str, codes5: set[str], base: date) -> dict:
     """시군구(법정동 5자리)별 관광지 집중률 30일 예측.
 
@@ -368,7 +382,7 @@ def main() -> int:
         return 0
 
     # --- live mode ---
-    from derive import latlon_to_grid, load_regions, correct_sigungu
+    from derive import latlon_to_grid, load_regions
     regions = load_regions("data/regions.json")
     raw_dir = args.raw_dir or now.strftime("data/raw/%Y%m%d%H")
     os.makedirs(raw_dir, exist_ok=True)
@@ -377,15 +391,12 @@ def main() -> int:
     fetch_details(key, festivals, sat, sun)
 
     cells: set[tuple[int, int]] = set()
-    codes5: set[str] = set()
     for f in festivals:
         try:
             cells.add(latlon_to_grid(float(f["mapy"]), float(f["mapx"])))
         except (KeyError, TypeError, ValueError):
             pass
-        code5 = correct_sigungu(regions, f.get("areacode"), f.get("sigungucode"))
-        if code5:
-            codes5.add(code5)
+    codes5 = collect_codes5(regions, festivals)
 
     weather = fetch_weather(key, cells, now)
     concentration = fetch_concentration(key, codes5, base)
