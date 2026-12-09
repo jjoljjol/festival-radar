@@ -1,0 +1,15 @@
+# 비밀값
+.env*
+*.key
+service-account*.json
+
+# 파이썬
+__pycache__/
+.venv/
+*.pyc
+
+# 노드
+node_modules/
+
+# 원본 데이터 캐시 (레포에 커밋하지 않는다)
+data/raw/
