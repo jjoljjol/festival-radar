@@ -196,3 +196,17 @@ def test_get_json_does_not_retry_http_error(monkeypatch):
     except urllib.error.HTTPError:
         pass
     assert calls["n"] == 1
+
+
+def test_unwrap_items_field_is_empty_string():
+    """결과 0건 응답은 items 자체가 ""로 온다 (request.txt 실측 형태)."""
+    data = {"response": {"header": {"resultCode": "0000"},
+                         "body": {"items": "", "totalCount": 0}}}
+    assert fetch._unwrap(data, "tatsCnctrRatedList") == []
+
+
+def test_unwrap_single_item_object():
+    """1건이면 item이 dict 하나로 온다."""
+    data = {"response": {"header": {"resultCode": "0000"},
+                         "body": {"items": {"item": {"cnctrRate": "20"}}}}}
+    assert fetch._unwrap(data, "tatsCnctrRatedList") == [{"cnctrRate": "20"}]
