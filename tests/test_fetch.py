@@ -3,7 +3,7 @@ import json
 import os
 import subprocess
 import sys
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
@@ -49,6 +49,37 @@ def test_dry_run_no_network(tmp_path):
     assert r.returncode == 0
     assert "sample mode" in r.stdout
     assert not out.exists()
+
+
+def test_fetch_festivals_api_error_returns_empty(monkeypatch, capsys):
+    """페이지 호출이 예외로 죽어도 예외를 밖으로 던지지 않고 경고만 남긴다."""
+    def boom(*args, **kwargs):
+        raise RuntimeError("9999 SERVICE ERROR")
+
+    monkeypatch.setattr(fetch, "_get_json", boom)
+    out = fetch.fetch_festivals("dummy-key", date(2026, 12, 9))
+    assert out == []
+    err = capsys.readouterr().err
+    assert "WARN" in err and "searchFestival2" in err
+
+
+def test_fetch_festivals_keeps_earlier_pages(monkeypatch, capsys):
+    """앞 페이지는 살리고 실패한 페이지에서만 멈취는지."""
+    def item(i):
+        return {"contentid": str(i), "title": f"축제{i}",
+                "eventstartdate": "20261212", "eventenddate": "20261213"}
+
+    def fake_get_json(url, timeout=30):
+        if "pageNo=1" in url:
+            return {"response": {"header": {"resultCode": "0000"},
+                                "body": {"items": {"item": [item(i) for i in range(1000)]},
+                                         "totalCount": 2000}}}
+        raise RuntimeError("500 INTERNAL")
+
+    monkeypatch.setattr(fetch, "_get_json", fake_get_json)
+    out = fetch.fetch_festivals("dummy-key", date(2026, 12, 9))
+    assert len(out) == 1000
+    assert "WARN" in capsys.readouterr().err
 
 
 def test_sample_mode_no_key(tmp_path):

@@ -67,10 +67,14 @@ def test_compute_score():
     # 미세먼지 항은 0, "미포함" 명시
     _, note = derive.compute_score(0, 1.0, 0)
     assert "미포함" in note
-    # 값 없음 -> 중립값으로 계산하고 표기
+    # 강수확률 없음 -> 0점, 표기 "예보 전" (맑은 날처럼 100점으로 보이면 안 된다)
     s, note = derive.compute_score(None, None, None)
-    assert s == 100.0
-    assert "없음" in note
+    assert s == 0.0
+    assert derive.FORECAST_PENDING_LABEL in note
+    # 혼잡배수가 있어도 강수확률이 없으면 0점이다
+    s, note = derive.compute_score(None, 1.1, 0)
+    assert s == 0.0
+    assert derive.FORECAST_PENDING_LABEL in note
 
 
 def test_next_weekend():
@@ -108,6 +112,7 @@ def test_build_snapshot_sample():
     assert snap["weekend"] == {"sat": "2026-12-12", "sun": "2026-12-13"}
     assert snap["total"] == 9
     assert snap["passed"] == 6
+    assert snap["pending"] == 0
     assert snap["dropped"] == {"rain": 2, "crowd": 1, "other": 0}
     by_id = {f["id"]: f for f in snap["festivals"]}
     # 점수 순 정렬
@@ -137,6 +142,66 @@ def test_build_snapshot_sample():
         assert "score" in f and "scoreNote" in f
         assert f["pm10Included"] is False
         assert f["congestion"]["note"] in ("한국관광공사 예측", "집중률 예측 없음")
+
+
+def _minimal_festival(cid, title, lat, lon, area="1", sigungu="1"):
+    return {
+        "contentid": cid, "title": title,
+        "eventstartdate": "20261212", "eventenddate": "20261213",
+        "mapx": str(lon), "mapy": str(lat),
+        "areacode": area, "sigungucode": sigungu,
+        "addr1": "테스트 주소",
+    }
+
+
+def test_build_snapshot_pending_forecast_kept():
+    """예보 범위 밖(pop 없음) 축제는 목록에 남기고 0점·"예보 전"으로 표시한다."""
+    fetched = {
+        "mode": "sample",
+        "festivals": [
+            # 서울: 예보 있음
+            _minimal_festival("WITH-FORECAST", "서울 예보 있음", 37.5636, 126.9800),
+            # 부산: 격자 예보 없음 -> 예보 전
+            _minimal_festival("NO-FORECAST", "부산 예보 없음", 35.1770, 129.0770,
+                              area="6", sigungu="1"),
+        ],
+        "weather": {"60,127": {"days": {"20261212": {"pop": 10, "pcp": None,
+                                                     "tmp": 5, "wsd": 2}}}},
+        "concentration": {},
+    }
+    with open(os.path.join(ROOT, "data", "regions.json"), encoding="utf-8") as fh:
+        regions = json.load(fh)
+    snap = derive.build_snapshot(fetched, regions, date(2026, 12, 9))
+
+    by_id = {f["id"]: f for f in snap["festivals"]}
+    # 목록에 남는다 (탈락 아님)
+    assert set(by_id) == {"WITH-FORECAST", "NO-FORECAST"}
+    assert snap["passed"] == 2
+    assert snap["pending"] == 1
+    assert snap["dropped"] == {"rain": 0, "crowd": 0, "other": 0}
+
+    pending = by_id["NO-FORECAST"]
+    assert pending["weather"]["pop"] is None
+    assert pending["forecastPending"] is True
+    assert pending["score"] == 0.0
+    assert derive.FORECAST_PENDING_LABEL in pending["scoreNote"]
+
+    scored = by_id["WITH-FORECAST"]
+    assert scored["forecastPending"] is False
+    assert scored["score"] == 94.0  # 100 - 0.6*10 (집중률 없음 -> 배수 1.0)
+    # 0점짜리는 항상 목록 맨 뒤
+    assert snap["festivals"][-1]["id"] == "NO-FORECAST"
+
+
+def test_compute_score_unchanged_for_known_forecast():
+    """예보가 있는 경우 기존 점수식이 그대로다."""
+    s, note = derive.compute_score(0, 1.0, 0)
+    assert s == 100.0
+    assert "예보 전" not in note
+    s, note = derive.compute_score(35, 1.2, 20)
+    assert s == 69.0  # 100 - 0.6*35 - 40*max(0, 0.2) - 0.1*20
+    assert "예보 전" not in note
+    assert "(강수확률)" in note and "(혼잡배수)" in note
 
 
 def test_haversine():
