@@ -1,5 +1,5 @@
 /* 축제레이더 서비스 워커 — 스냅샷은 stale-while-revalidate, 정적 자산은 캐시 우선 */
-const CACHE = "festival-radar-v1";
+const CACHE = "festival-radar-v2";
 const STATIC_ASSETS = ["./", "index.html", "app.js", "styles.css", "manifest.json", "icon.svg"];
 
 self.addEventListener("install", (event) => {
