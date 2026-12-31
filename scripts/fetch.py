@@ -113,6 +113,17 @@ def _short_error(exc: Exception) -> str:
     return f"{type(exc).__name__}: {exc}"
 
 
+def _safe_error(exc: Exception) -> str:
+    """로그용 오류 요약 — 예외 문자열에 섞일 수 있는 URL(서비스키)을 버린다."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return _short_error(exc)
+    return type(exc).__name__
+
+
+# searchFestival2 페이지 호출 중 발생한 예외 요약 (원인 구분용, URL/키 없음)
+festival_api_errors: list[str] = []
+
+
 # 정상 응답 코드. data.go.kr 표준 봉투는 "0000"을 쓰지만, 기상청
 # VilageFcstInfoService_2.0은 "00"(NORMAL_SERVICE)을 쓴다. 둘 다 성공으로 본다.
 # ("00"을 거부하면 예보가 정상 수신되고도 전부 버려진다 — 2026-12-09 라이브 0/38 셀.)
@@ -168,6 +179,7 @@ def fetch_festivals(key: str, base: date) -> list[dict]:
     start_q = (base - timedelta(days=90)).strftime("%Y%m%d")
     end_q = (base + timedelta(days=90)).strftime("%Y%m%d")
     out: list[dict] = []
+    festival_api_errors.clear()
     page = 1
     while True:
         # 한 페이지 호출이 예외로 죽어도 전체 수집을 멈추지 않는다.
@@ -179,7 +191,9 @@ def fetch_festivals(key: str, base: date) -> list[dict]:
             }))
             items = _unwrap(data, "searchFestival2")
         except Exception as exc:  # noqa: BLE001 - 수집 실패는 치명적이지 않다
-            print(f"[fetch] WARN: searchFestival2 page {page}: {exc}", file=sys.stderr)
+            festival_api_errors.append(f"page {page} {type(exc).__name__}")
+            print(f"[fetch] WARN: searchFestival2 page {page}: {_safe_error(exc)}",
+                  file=sys.stderr)
             break
         if not items:
             break
@@ -437,7 +451,19 @@ def main() -> int:
     raw_dir = args.raw_dir or now.strftime("data/raw/%Y%m%d%H")
     os.makedirs(raw_dir, exist_ok=True)
 
+    festival_api_errors.clear()
     festivals = fetch_festivals(key, base)
+    if not festivals:
+        # 0건 스냅샷이 정상 스냅샷을 덮지 않게 라이브 모드에서만 실패한다.
+        # (샘플 모드는 기존대로 0건이어도 통과)
+        if festival_api_errors:
+            print("[fetch] ERROR: live festival collection returned 0 — "
+                  f"cause=API_EXCEPTION ({'; '.join(festival_api_errors)})",
+                  file=sys.stderr)
+        else:
+            print("[fetch] ERROR: live festival collection returned 0 — "
+                  "cause=NO_ITEMS (API 예외 없음, 수집 0건)", file=sys.stderr)
+        return 1
     fetch_details(key, festivals, sat, sun)
 
     cells: set[tuple[int, int]] = set()
