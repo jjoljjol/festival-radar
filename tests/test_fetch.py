@@ -134,3 +134,77 @@ def test_sample_mode_no_key(tmp_path):
     assert len(data["festivals"]) == 9
     assert "60,127" in data["weather"]
     assert "11110" in data["concentration"]
+
+
+def test_live_zero_festivals_api_exception_fails(monkeypatch, tmp_path, capsys):
+    """live 모드에서 searchFestival2 예외로 0건이면 실패하고 원인을 구분해 남긴다."""
+    key = "SECRET-KEY-SHOULD-NOT-LEAK"
+    out = tmp_path / "fetched.json"
+    monkeypatch.setenv("DATA_GO_KR_KEY", key)
+    monkeypatch.setattr(sys, "argv", ["fetch.py", "--out", str(out)])
+
+    def boom(url, timeout=30):
+        raise RuntimeError(f"boom {url}?serviceKey={key}")
+
+    monkeypatch.setattr(fetch, "_get_json", boom)
+    rc = fetch.main()
+    captured = capsys.readouterr()
+    assert rc != 0
+    assert "API_EXCEPTION" in captured.err
+    assert key not in captured.out and key not in captured.err
+    assert not out.exists()
+
+
+def test_live_zero_festivals_no_items_fails(monkeypatch, tmp_path, capsys):
+    """live 모드에서 API 예외 없이 0건이면 실패하고 원인(NO_ITEMS)을 남긴다."""
+    key = "SECRET-KEY-SHOULD-NOT-LEAK"
+    out = tmp_path / "fetched.json"
+    monkeypatch.setenv("DATA_GO_KR_KEY", key)
+    monkeypatch.setattr(sys, "argv", ["fetch.py", "--out", str(out)])
+
+    def empty(url, timeout=30):
+        return {"response": {"header": {"resultCode": "0000"},
+                             "body": {"items": "", "totalCount": 0}}}
+
+    monkeypatch.setattr(fetch, "_get_json", empty)
+    rc = fetch.main()
+    captured = capsys.readouterr()
+    assert rc != 0
+    assert "NO_ITEMS" in captured.err
+    assert "API_EXCEPTION" not in captured.err
+    assert key not in captured.out and key not in captured.err
+    assert not out.exists()
+
+
+def test_live_with_festivals_passes(monkeypatch, tmp_path, capsys):
+    """live 모드에서 정상 건수가 있으면 통과한다."""
+    key = "dummy-key"
+    out = tmp_path / "fetched.json"
+    monkeypatch.setenv("DATA_GO_KR_KEY", key)
+    monkeypatch.setattr(sys, "argv", ["fetch.py", "--out", str(out)])
+    festival = {"contentid": "1", "title": "축제1",
+                "eventstartdate": "20261212", "eventenddate": "20261213",
+                "mapx": "126.98", "mapy": "37.56"}
+    monkeypatch.setattr(fetch, "fetch_festivals", lambda k, b: [festival])
+    monkeypatch.setattr(fetch, "fetch_details", lambda *a, **kw: None)
+    monkeypatch.setattr(fetch, "fetch_weather", lambda *a, **kw: {})
+    monkeypatch.setattr(fetch, "fetch_concentration", lambda *a, **kw: {})
+    rc = fetch.main()
+    assert rc == 0
+    data = json.loads(out.read_text(encoding="utf-8"))
+    assert data["mode"] == "live"
+    assert len(data["festivals"]) == 1
+
+
+def test_sample_zero_festivals_passes(monkeypatch, tmp_path):
+    """sample 모드는 0건이어도 기존대로 통과한다."""
+    out = tmp_path / "fetched.json"
+    monkeypatch.delenv("DATA_GO_KR_KEY", raising=False)
+    monkeypatch.setattr(sys, "argv", ["fetch.py", "--out", str(out)])
+    monkeypatch.setattr(fetch, "load_sample", lambda root: {
+        "mode": "sample", "festivals": [], "weather": {}, "concentration": {}})
+    rc = fetch.main()
+    assert rc == 0
+    data = json.loads(out.read_text(encoding="utf-8"))
+    assert data["mode"] == "sample"
+    assert data["festivals"] == []
